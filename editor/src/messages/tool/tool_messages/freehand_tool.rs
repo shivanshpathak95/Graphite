@@ -372,7 +372,7 @@ impl Fsm for FreehandToolFsmState {
 				if tool_data.dragged {
 					responses.add(DocumentMessage::CommitTransaction);
 				} else {
-					responses.add(DocumentMessage::EndTransaction);
+					responses.add(DocumentMessage::AbortTransaction);
 				}
 
 				tool_data.end_point = None;
@@ -883,6 +883,16 @@ mod test_freehand {
 		let (point_count, segment_count) = point_and_segment_counts(&editor, layer);
 		assert_eq!(point_count, initial_point_count + continuation.len() - 1, "Each pointer move after the press should add a point");
 		assert_eq!(segment_count, point_count - 1, "Shift on an endpoint should continue the path rather than append a new subpath");
+	}
+
+	#[tokio::test]
+	async fn a_click_without_dragging_on_empty_canvas_leaves_no_layer_behind() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+
+		editor.click_tool(ToolType::Freehand, MouseKeys::LEFT, DVec2::new(300., 300.), ModifierKeys::empty()).await;
+
+		assert_eq!(layer_count(&editor), 0, "a click with no drag should not leave a layer behind");
 	}
 
 	#[tokio::test]

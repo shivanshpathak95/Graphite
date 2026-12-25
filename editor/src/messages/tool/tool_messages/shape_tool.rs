@@ -1444,7 +1444,7 @@ impl Fsm for ShapeToolFsmState {
 				| ShapeToolFsmState::ModifyingGizmo,
 				ShapeToolMessage::DragStop,
 			) => {
-				input.mouse.finish_transaction(tool_data.data.drag_start, responses);
+				input.mouse.finish_transaction(tool_data.data.viewport_drag_start(document), responses);
 				tool_data.data.cleanup();
 				snap_session.end_gesture();
 				responses.add(OverlaysMessage::Draw);
@@ -1747,6 +1747,25 @@ mod test_shape_tool {
 
 		editor.left_mouseup(to.x, to.y, modifier_keys).await;
 		layer
+	}
+
+	#[tokio::test]
+	async fn a_click_without_dragging_leaves_no_layer_behind() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+
+		// Pan so document space and viewport space no longer coincide: `finish_transaction` compares the drag distance in
+		// viewport space, and this is what exposed drag_start (document space) being passed to it instead of viewport_drag_start().
+		editor.handle_message(NavigationMessage::CanvasPan { delta: DVec2::new(200., -150.) }).await;
+
+		for shape in [ShapeType::Rectangle, ShapeType::Ellipse, ShapeType::Polygon, ShapeType::Line] {
+			let position = DVec2::new(300., 300.);
+			press_drawing(&mut editor, shape, position, ModifierKeys::empty()).await;
+			editor.left_mouseup(position.x, position.y, ModifierKeys::empty()).await;
+
+			let layer_count = editor.active_document().metadata().all_layers().count();
+			assert_eq!(layer_count, 0, "a click with no drag should not leave a layer behind for {shape:?}, but {layer_count} remain");
+		}
 	}
 
 	#[tokio::test]

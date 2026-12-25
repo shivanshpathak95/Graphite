@@ -983,6 +983,27 @@ async fn pasting_graph_nodes_over_an_empty_selection_puts_loose_copies_in_the_gr
 }
 
 #[tokio::test]
+async fn pasting_graph_nodes_over_an_empty_selection_while_the_graph_is_already_open_keeps_its_zoom() {
+	let mut editor = EditorTestUtils::create();
+	editor.new_document().await;
+	let (_, _, middle, _) = floating_flow(&mut editor).await;
+
+	let clipboard = copy_in_graph(&mut editor, vec![middle]).await;
+
+	// The graph is already open and zoomed in, as it would be if the user had it open and zoomed before copying and pasting
+	editor.handle_message(DocumentMessage::GraphViewOverlay { open: true }).await;
+	editor.handle_message(NavigationMessage::CanvasZoomSet { zoom_factor: 2.5 }).await;
+	editor.handle_message(NodeGraphMessage::SelectedNodesSet { nodes: Vec::new() }).await;
+
+	paste(&mut editor, clipboard).await;
+
+	let zoom = editor.active_document().network_interface.node_graph_ptz(&[]).expect("the document network should have a graph PTZ").zoom();
+	assert_eq!(zoom, 2.5, "pasting into an already-open graph should not change its zoom, but it is now {zoom}");
+
+	assert_invariants(&editor, "after pasting graph nodes while the graph is already open and zoomed");
+}
+
+#[tokio::test]
 async fn pasting_chain_nodes_over_an_empty_selection_puts_loose_copies_in_the_graph() {
 	let mut editor = EditorTestUtils::create();
 	editor.new_document().await;

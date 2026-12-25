@@ -1068,7 +1068,12 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 					let pasted = copies.iter().chain(&dot_copies).map(|copy| copy.source).collect::<HashSet<_>>();
 					let nodes = copies.into_iter().chain(dot_copies).map(|copy| (copy.source, copy.into_loose_template(&pasted))).collect();
 					responses.add(NodeGraphMessage::InsertNodes { nodes });
-					responses.add(DocumentMessage::ShowSelectionInGraph);
+					// A loose paste lands where it's already visible, so unlike ShowSelectionInGraph, the current pan and zoom are left alone if the graph is already open
+					responses.add(DocumentMessage::GraphViewOverlay { open: true });
+					if !self.graph_view_overlay_open {
+						responses.add(NavigationMessage::FitViewportToSelection);
+						responses.add(DocumentMessage::ZoomCanvasTo100Percent);
+					}
 					return;
 				}
 
@@ -1097,7 +1102,12 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				}
 
 				responses.add(NodeGraphMessage::InsertNodes { nodes });
-				responses.add(DocumentMessage::ShowSelectionInGraph);
+				// A loose paste lands where it's already visible, so unlike ShowSelectionInGraph, the current pan and zoom are left alone if the graph is already open
+				responses.add(DocumentMessage::GraphViewOverlay { open: true });
+				if !self.graph_view_overlay_open {
+					responses.add(NavigationMessage::FitViewportToSelection);
+					responses.add(DocumentMessage::ZoomCanvasTo100Percent);
+				}
 			}
 			DocumentMessage::MoveSelectedLayersToGroup { parent } => {
 				// Group all shallowest unique selected layers in order

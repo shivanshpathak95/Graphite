@@ -354,16 +354,9 @@ impl MessageHandler<ClipboardMessage, ClipboardMessageContext<'_>> for Clipboard
 				if let Some(document) = portfolio.active_document() {
 					let parent = document.new_layer_parent(false);
 
-					// Top-down node ID path of the destination parent, used to derive each pasted layer's collapse path
-					let mut parent_tree_path = parent
-						.ancestors(document.metadata())
-						.filter(|ancestor| *ancestor != LayerNodeIdentifier::ROOT_PARENT)
-						.map(|ancestor| ancestor.to_node())
-						.collect::<Vec<_>>();
-					parent_tree_path.reverse();
-
 					let mut layers = Vec::new();
 					let mut restored_states = Vec::new();
+					let mut collapsed_layers = Vec::new();
 
 					let mut added_nodes = false;
 
@@ -403,9 +396,7 @@ impl MessageHandler<ClipboardMessage, ClipboardMessageContext<'_>> for Clipboard
 							);
 						}
 						if entry.collapsed {
-							let mut tree_path = parent_tree_path.clone();
-							tree_path.push(root_id);
-							restored_states.push(DocumentMessage::ToggleLayerExpansion { tree_path, recursive: false }.into());
+							collapsed_layers.push(root_id);
 						}
 
 						layers.push(LayerNodeIdentifier::new_unchecked(root_id));
@@ -420,6 +411,11 @@ impl MessageHandler<ClipboardMessage, ClipboardMessageContext<'_>> for Clipboard
 					for restored_state in restored_states {
 						responses.add(restored_state);
 					}
+					// Collapse paths are read back from the tree after the move above, since a parent chosen before the move
+					// (e.g. an artboard redirect) may not be where a layer actually lands.
+					if !collapsed_layers.is_empty() {
+						responses.add(ClipboardMessage::RestoreCollapsedLayers { layers: collapsed_layers });
+					}
 
 					responses.add(NodeGraphMessage::RunDocumentGraph);
 					responses.add(NodeGraphMessage::SelectedNodesSet {
@@ -428,6 +424,19 @@ impl MessageHandler<ClipboardMessage, ClipboardMessageContext<'_>> for Clipboard
 					responses.add(DeferMessage::AfterGraphRun {
 						messages: vec![PortfolioMessage::CenterLayers { layers }.into()],
 					});
+				}
+			}
+			ClipboardMessage::RestoreCollapsedLayers { layers } => {
+				if let Some(document) = portfolio.active_document() {
+					for layer in layers {
+						let mut tree_path = LayerNodeIdentifier::new_unchecked(layer)
+							.ancestors(document.metadata())
+							.filter(|ancestor| *ancestor != LayerNodeIdentifier::ROOT_PARENT)
+							.map(|ancestor| ancestor.to_node())
+							.collect::<Vec<_>>();
+						tree_path.reverse();
+						responses.add(DocumentMessage::ToggleLayerExpansion { tree_path, recursive: false });
+					}
 				}
 			}
 			ClipboardMessage::PasteVectors { paths } => {

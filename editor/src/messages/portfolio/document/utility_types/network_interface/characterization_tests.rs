@@ -1039,6 +1039,65 @@ async fn a_copied_layer_pastes_the_same_whether_copied_in_the_graph_or_not() {
 	}
 }
 
+fn tree_path_of(metadata: &crate::messages::portfolio::document::utility_types::document_metadata::DocumentMetadata, layer: LayerNodeIdentifier) -> Vec<NodeId> {
+	let mut path: Vec<NodeId> = layer.ancestors(metadata).filter(|ancestor| *ancestor != LayerNodeIdentifier::ROOT_PARENT).map(LayerNodeIdentifier::to_node).collect();
+	path.reverse();
+	path
+}
+
+#[tokio::test]
+async fn pasting_a_collapsed_group_onto_a_selected_artboard_stays_collapsed() {
+	let mut editor = EditorTestUtils::create();
+	editor.new_document().await;
+	editor.handle_message(new_artboard_message(NodeId::new())).await;
+	editor.draw_rect(0., 0., 40., 40.).await;
+	editor.draw_rect(50., 0., 90., 40.).await;
+
+	let artboard = LayerNodeIdentifier::ROOT_PARENT
+		.children(editor.active_document().metadata())
+		.next()
+		.expect("the artboard should be the document's only top-level layer");
+	let rects = artboard.children(editor.active_document().metadata()).map(LayerNodeIdentifier::to_node).collect::<Vec<_>>();
+	assert_eq!(rects.len(), 2, "both rectangles should land inside the artboard");
+
+	editor.handle_message(NodeGraphMessage::SelectedNodesSet { nodes: rects }).await;
+	group_selected_layers(&mut editor).await;
+	let group = artboard
+		.children(editor.active_document().metadata())
+		.next()
+		.expect("the group should be the artboard's only child");
+
+	// Collapse the group the way the Layers panel does: from its own tree path
+	let group_tree_path = tree_path_of(editor.active_document().metadata(), group);
+	editor
+		.handle_message(DocumentMessage::ToggleLayerExpansion {
+			tree_path: group_tree_path.clone(),
+			recursive: false,
+		})
+		.await;
+	assert!(editor.active_document().collapsed.0.contains(&group_tree_path), "the group should start collapsed");
+
+	editor.handle_message(NodeGraphMessage::SelectedNodesSet { nodes: vec![group.to_node()] }).await;
+	let clipboard = editor.copy_to_clipboard(ClipboardMessage::CopyLayers).await.expect("copying the group should write it to the clipboard");
+
+	// Select the artboard itself, not the group, as in the reported bug
+	editor.handle_message(NodeGraphMessage::SelectedNodesSet { nodes: vec![artboard.to_node()] }).await;
+	let pasted = paste(&mut editor, clipboard).await;
+	assert_eq!(pasted.len(), 1, "the pasted group should become the selection");
+	let pasted_group = LayerNodeIdentifier::new(pasted[0], &editor.active_document().network_interface);
+
+	let document = editor.active_document();
+	assert_eq!(pasted_group.parent(document.metadata()), Some(artboard), "the pasted group should land inside the artboard");
+
+	let pasted_tree_path = tree_path_of(document.metadata(), pasted_group);
+	assert!(
+		document.collapsed.0.contains(&pasted_tree_path),
+		"the pasted group should be collapsed at its real location inside the artboard, not a stale root-level path"
+	);
+
+	assert_invariants(&editor, "after pasting a collapsed group onto a selected artboard");
+}
+
 #[tokio::test]
 async fn move_layer_to_stack_builds_the_layer_stack() {
 	let mut editor = EditorTestUtils::create();

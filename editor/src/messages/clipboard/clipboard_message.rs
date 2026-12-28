@@ -1,5 +1,6 @@
 use crate::messages::portfolio::ingest::utility_types::{ApplicationDataItem, ApplicationDataLayer, ApplicationDataVector, DataTransfer};
 use crate::messages::prelude::*;
+use graph_craft::document::NodeId;
 
 #[impl_message(Message, Clipboard)]
 #[derive(PartialEq, Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -35,6 +36,11 @@ pub enum ClipboardMessage {
 	},
 	PasteLayers {
 		entries: Vec<ApplicationDataLayer>,
+	},
+	/// Collapses newly pasted layers using the tree paths they actually ended up at, read after `MoveLayersToStack`
+	/// has run, since the parent picked beforehand (e.g. an artboard redirect) may not be where a layer lands.
+	RestoreCollapsedLayers {
+		layers: Vec<NodeId>,
 	},
 	PasteVectors {
 		paths: Vec<ApplicationDataVector>,
